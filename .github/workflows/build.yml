@@ -1,7 +1,9 @@
-name: Build Hissatsu APK
+name: Build Hissatsu Waifu APK
 
 on:
   push:
+    branches:
+      - waifu-atr-2r-apk
   workflow_dispatch:
 
 jobs:
@@ -9,73 +11,34 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Estrai lo zip del progetto (se caricato come .zip)
+        uses: actions/checkout@v4
+      - name: Estrai Hissatsu e applica aggiornamento Waifu
         run: |
-          if [ ! -f settings.gradle.kts ]; then
-            ZIP=$(ls -1t *.zip 2>/dev/null | head -n 1)
-            if [ -n "$ZIP" ]; then
-              echo "Trovato $ZIP, lo estraggo"
-              unzip -o -q "$ZIP" -d _src
-            fi
-          fi
-
-      - name: Trova la cartella del progetto
-        id: proj
-        run: |
-          FILE=$(find . -name settings.gradle.kts -not -path "./.git/*" | head -n 1)
-          if [ -z "$FILE" ]; then echo "::error title=Progetto::settings.gradle.kts non trovato: carica lo zip o i file del progetto"; exit 1; fi
-          echo "dir=$(dirname "$FILE")" >> "$GITHUB_OUTPUT"
-          echo "Progetto in $(dirname "$FILE")"
-
+          set -e
+          mkdir -p buildsrc
+          unzip -oq "Hissatsu-sorgenti (2).zip" -d buildsrc
+          unzip -oq Hissatsu_Waifu_overlay.zip -d buildsrc/Hissatsu
+          test -f buildsrc/Hissatsu/app/src/main/java/com/hissatsu/perps/ui/components/WaifuVisuals.kt
+          test -f buildsrc/Hissatsu/app/src/main/res/drawable/waifu_paladin.webp
+          grep -q 'tpRiskRatio' buildsrc/Hissatsu/app/src/main/java/com/hissatsu/perps/core/BotConfig.kt
       - name: Java 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-
       - name: Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
-
-      - name: Compila APK
-        id: build
-        working-directory: ${{ steps.proj.outputs.dir }}
-        run: |
-          set -o pipefail
-          gradle assembleDebug --no-daemon --console=plain 2>&1 | tee build.log
-
-      - name: Mostra gli errori
-        if: failure() && steps.build.outcome == 'failure'
-        working-directory: ${{ steps.proj.outputs.dir }}
-        run: |
-          clean() { sed -E 's#file://[^ ]*/perps/#perps/#; s#/home/runner/work/[^ ]*/(app/src/)#\1#'; }
-          grep -E "^e: |error:|ERROR:" build.log | clean | head -40 > errors.txt || true
-          awk '/What went wrong/{f=1} f{print; n++} n>=12{exit}' build.log > wrong.txt || true
-          {
-            echo "## Errori di compilazione"
-            echo '```'
-            cat errors.txt
-            echo
-            cat wrong.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          head -n 10 errors.txt | while IFS= read -r line; do
-            echo "::error title=Errore di compilazione::${line}"
-          done
-          if [ ! -s errors.txt ] && [ -s wrong.txt ]; then
-            echo "::error title=Gradle::$(tr '\n' ' ' < wrong.txt | cut -c1-900)"
-          fi
-
-      - name: Carica APK
+      - name: Test Kotlin Android
+        working-directory: buildsrc/Hissatsu
+        run: gradle testDebugUnitTest --no-daemon --console=plain
+      - name: Compila APK Android
+        working-directory: buildsrc/Hissatsu
+        run: gradle assembleDebug --no-daemon --console=plain
+      - name: Carica APK installabile
         uses: actions/upload-artifact@v4
         with:
-          name: Hissatsu-apk
-          path: ${{ steps.proj.outputs.dir }}/app/build/outputs/apk/debug/*.apk
-
-      - name: Test firma Hyperliquid, rischio e diario
-        working-directory: ${{ steps.proj.outputs.dir }}
-        run: gradle testDebugUnitTest --no-daemon
-        continue-on-error: true
+          name: Hissatsu-Waifu-ATR-2R-APK
+          path: buildsrc/Hissatsu/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
