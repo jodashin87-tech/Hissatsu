@@ -1,0 +1,60 @@
+name: Hissatsu 10pct compound five positions fixed universe
+on:
+  push:
+    branches:
+      - research/btc-precross-2026
+    paths:
+      - .github/workflows/hissatsu_alloc10_compound.yml
+      - research/patch_alloc10_compound.py
+      - research/hissatsu_100_fixed_20261203.json.gz.b64
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install research dependencies
+        run: python -m pip install pandas numpy requests
+      - name: Rebuild original model, freeze universe, then change margin ONLY
+        run: |
+          set -o pipefail
+          base64 -d research/hissatsu_multi100_replay.py.gz.b64 | gzip -dc > research/hissatsu_multi100_replay.py
+          echo "f9f914393bbb5e2884c86d7f54702239b10630aadcf3209841b5792711d4dc39  research/hissatsu_multi100_replay.py" | sha256sum -c
+          base64 -d research/hissatsu_100_fixed_20261203.json.gz.b64 | gzip -dc > research/hissatsu_100_fixed_20261203.json
+          python - <<'PY'
+          import json
+          p='research/hissatsu_100_fixed_20261203.json'
+          xs=json.load(open(p))
+          print('PINNED_SYMBOLS',len(xs),'UNIQUE',len(set(x['coin'] for x in xs)))
+          assert len(xs)==100 and len(set(x['coin'] for x in xs))==100
+          PY
+          python research/patch_stop_sweep.py
+          python research/patch_stop_sweep_v2.py
+          python research/patch_stop_sweep_fixed.py
+          python research/patch_alloc10_compound.py
+      - name: Re-run full multiasset portfolio at 10pct compounded equity
+        run: |
+          set -o pipefail
+          PYTHONUNBUFFERED=1 python research/hissatsu_alloc10_compound.py 2>&1 | tee research/alloc10_compound.log
+      - name: Summary
+        if: always()
+        run: |
+          if [ -f backtest_alloc10_fixed/summary.json ]; then
+            echo "## Five concurrent positions, each 10% of current total wallet EQUITY, 100 markets" >> "$GITHUB_STEP_SUMMARY"
+            echo '~~~json' >> "$GITHUB_STEP_SUMMARY"
+            cat backtest_alloc10_fixed/summary.json >> "$GITHUB_STEP_SUMMARY"
+            echo '~~~' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hissatsu-10pct-compounded-full-report
+          path: |
+            backtest_alloc10_fixed/**
+            research/alloc10_compound.log
+            research/hissatsu_alloc10_compound.py
+          if-no-files-found: warn
