@@ -1,0 +1,73 @@
+name: Hissatsu - Pareggio +7% APK verificata
+on:
+  push:
+    branches:
+      - feature/hissatsu-breakeven7-20261203
+    paths:
+      - .github/workflows/build-breakeven7.yml
+      - .github/patches/hissatsu_breakeven7.patch.gz.b64
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract original code and apply ONLY the BE+7 change
+        run: |
+          set -euo pipefail
+          unzip -q "Hissatsu-sorgenti (2).zip" -d _src
+          base64 -d .github/patches/hissatsu_breakeven7.patch.gz.b64 | gzip -dc > /tmp/breakeven7.patch
+          echo "1348e4874669cec6cd5e97bba87482bc00056545a1ffb6273063a6cc6cd08c37  /tmp/breakeven7.patch" | sha256sum -c
+          cd _src/Hissatsu
+          patch --dry-run -p1 < /tmp/breakeven7.patch
+          patch -p1 < /tmp/breakeven7.patch
+          echo "BE7_PATCH_APPLIED"
+          grep -n "const val TRIGGER_GROSS_ROE_PCT = 7.0" app/src/main/java/com/hissatsu/perps/core/BreakEven7.kt
+          grep -n "val allocPct: Double = 8.0\|val maxPositions: Int = 10" app/src/main/java/com/hissatsu/perps/core/BotConfig.kt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Test + build APK
+        working-directory: _src/Hissatsu
+        run: |
+          set -o pipefail
+          gradle testDebugUnitTest assembleDebug --no-daemon --console=plain 2>&1 | tee /tmp/build-be7.log
+      - name: Publish APK checksums
+        if: success()
+        run: |
+          cd _src/Hissatsu
+          find app/build/outputs/apk/debug -name '*.apk' -exec sha256sum {} \;
+          mkdir -p /tmp/hissatsu-be7-dist
+          cp app/build/outputs/apk/debug/*.apk /tmp/hissatsu-be7-dist/Hissatsu-BE7-debug.apk
+          sha256sum /tmp/hissatsu-be7-dist/Hissatsu-BE7-debug.apk > /tmp/hissatsu-be7-dist/SHA256SUMS.txt
+          echo '## Hissatsu +7% stop: unit tests passed, APK built' >> "$GITHUB_STEP_SUMMARY"
+          cat /tmp/hissatsu-be7-dist/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Package complete modified Android source
+        if: success()
+        run: |
+          set -euo pipefail
+          cd _src
+          rm -rf Hissatsu/.gradle Hissatsu/app/build Hissatsu/build
+          zip -qr /tmp/hissatsu-be7-dist/Hissatsu-BE7-sorgenti.zip Hissatsu
+          unzip -t /tmp/hissatsu-be7-dist/Hissatsu-BE7-sorgenti.zip | tail -1
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: Hissatsu-BE7-APK
+          path: |
+            /tmp/hissatsu-be7-dist/Hissatsu-BE7-debug.apk
+            /tmp/hissatsu-be7-dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: Hissatsu-BE7-Source
+          path: /tmp/hissatsu-be7-dist/Hissatsu-BE7-sorgenti.zip
+      - name: Diagnostic output if build fails
+        if: failure()
+        run: |
+          tail -100 /tmp/build-be7.log 2>/dev/null || true
