@@ -98,7 +98,7 @@ for freq in ("15min","1h","4h"):
         lendersi=prev.rsi.to_numpy())
     print("INDICATORS",freq,len(c),flush=True)
 
-times=df.index.to_numpy()
+times=df.index.tz_localize(None).to_numpy()
 month_keys=df.index.to_period("M").astype(str).to_numpy()
 opens=df.o.to_numpy()
 highs=df.h.to_numpy()
@@ -106,7 +106,7 @@ lows=df.l.to_numpy()
 closes=df.c.to_numpy()
 valid=(event_times>=FROM)&(event_times<TO)
 lastrow=len(df)-1
-initial=int(np.searchsorted(df.index.to_numpy(),FROM.to_datetime64()))
+initial=int(np.searchsorted(times,FROM.tz_localize(None).to_datetime64()))
 strategies=[("15m/4h","15min","4h"),("15m/1h","15min","1h"),("1h/4h","1h","4h")]
 summary=[]
 all_trades=[]
