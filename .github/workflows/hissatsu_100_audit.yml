@@ -1,0 +1,43 @@
+name: Audit Hissatsu strategy and Hyperliquid universe
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - research/btc-precross-2026
+    paths:
+      - .github/workflows/hissatsu_100_audit.yml
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          unzip -q "Hissatsu-sorgenti (2).zip" -d audit_src
+          for f in audit_src/Hissatsu/app/src/main/java/com/hissatsu/perps/core/bots/*.kt audit_src/Hissatsu/app/src/main/java/com/hissatsu/perps/core/RiskMath.kt audit_src/Hissatsu/app/src/main/java/com/hissatsu/perps/core/CandleStore.kt; do
+            echo "=== AUDIT_FILE: $f ==="
+            cat "$f"
+          done
+      - name: Query Hyperliquid live top 100 and Binance futures metadata
+        run: |
+          python - <<'PY'
+          import json, urllib.request
+          def fetch(url,payload=None):
+            data=json.dumps(payload).encode() if payload is not None else None
+            req=urllib.request.Request(url,data=data,headers={'Content-Type':'application/json','User-Agent':'HissatsuResearch/1.0'})
+            with urllib.request.urlopen(req,timeout=25) as r: return json.load(r)
+          try:
+            a,b=fetch('https://api.hyperliquid.xyz/info',{'type':'metaAndAssetCtxs'})
+            rows=[]
+            for item,ctx in zip(a['universe'],b):
+              if item.get('isDelisted') or ctx is None: continue
+              rows.append((item['name'],float(ctx.get('dayNtlVlm') or 0),item.get('maxLeverage'),item.get('onlyIsolated')))
+            rows.sort(key=lambda x:x[1],reverse=True)
+            print('TOP_HYPERLIQUID_PERP_110',json.dumps(rows[:110]))
+          except Exception as e: print('HL_ERROR',type(e).__name__,str(e))
+          try:
+            x=fetch('https://fapi.binance.com/fapi/v1/exchangeInfo')
+            syms=[i['symbol'] for i in x['symbols'] if i['symbol'].endswith('USDT') and i.get('status')=='TRADING']
+            print('BINANCE_ACTIVE_USDT_COUNT',len(syms))
+            print('BINANCE_ACTIVE_USDT',json.dumps(syms))
+          except Exception as e: print('BINANCE_ERROR',type(e).__name__,str(e))
+          PY
