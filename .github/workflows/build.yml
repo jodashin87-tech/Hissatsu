@@ -5,7 +5,8 @@ on:
     branches:
       - feature/waifu-rewards-gothic1.5
     paths:
-      - Hissatsu_Waifu_Gothic_1.5_Rewards_sorgenti.zip
+      - .github/workflows/build.yml
+      - patches/source_transfer/**
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -14,13 +15,18 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
-      - name: Extract EXACT user-uploaded Gothic Rewards source ZIP
+      - name: Reassemble complete verified 1.5 source ZIP
         shell: bash
         run: |
           set -euxo pipefail
-          test -f Hissatsu_Waifu_Gothic_1.5_Rewards_sorgenti.zip || {
-            echo "::error::Carica prima lo ZIP dei sorgenti nella root di questo ramo."; exit 1;
-          }
+          test "$(find patches/source_transfer -name 'part_*.b64' | wc -l)" -eq 17
+          cat patches/source_transfer/part_*.b64 | tr -d '\n\r' | base64 -d > Hissatsu_Waifu_Gothic_1.5_Rewards_sorgenti.zip
+          echo "74663291fae41d9fb8b1a90898b41b70d75bc200842d723fec68adf3833b3dd6  Hissatsu_Waifu_Gothic_1.5_Rewards_sorgenti.zip" | sha256sum -c
+          unzip -t Hissatsu_Waifu_Gothic_1.5_Rewards_sorgenti.zip | tail -2
+      - name: Extract EXACT user-provided 1.5 source ZIP
+        shell: bash
+        run: |
+          set -euxo pipefail
           mkdir -p extracted
           python3 - <<'PY'
           from zipfile import ZipFile
@@ -61,9 +67,12 @@ jobs:
       - name: Assemble installable debug APK
         working-directory: extracted
         run: gradle --no-daemon --console=plain assembleDebug
-      - name: Upload compiled APK
+      - name: Upload compiled APK and original verified source
         uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: Hissatsu-Gothic-Waifu-Rewards-1.5-APK
-          path: extracted/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+          path: |
+            extracted/app/build/outputs/apk/debug/*.apk
+            Hissatsu_Waifu_Gothic_1.5_Rewards_sorgenti.zip
+          if-no-files-found: warn
