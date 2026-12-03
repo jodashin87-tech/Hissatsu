@@ -1,0 +1,82 @@
+name: Gothic 1.4.1 UI fix — Pareggio +7% APK
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/gothic-1.4.1-ui-fix-be7
+    paths:
+      - .github/workflows/build-gothic-be7.yml
+      - patches/hissatsu_141_be7.patch.gz.b64
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract exact Gothic 1.4 baseline
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p source
+          unzip -q "Hissatsu-Waifu-Gothic-1.4.zip" -d source
+          echo "PROJECT_ROOT=$(dirname "$(find source -name settings.gradle.kts -print -quit)")" >> "$GITHUB_ENV"
+      - name: Restore EXACT Gothic 1.4.1 UI fix and 30 waifu sprites
+        shell: bash
+        run: |
+          set -euxo pipefail
+          p="$PROJECT_ROOT"
+          cp patches/WaifuOnBar.kt "$p/app/src/main/java/com/hissatsu/perps/ui/components/WaifuOnBar.kt"
+          cp patches/GothicProgressBar.kt "$p/app/src/main/java/com/hissatsu/perps/ui/components/GothicProgressBar.kt"
+          cp patches/BattleScreen.kt "$p/app/src/main/java/com/hissatsu/perps/ui/screens/BattleScreen.kt"
+          python3 -m pip install -q Pillow
+          python3 - "$p/app/src/main/res/drawable" <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          import sys
+          root=Path(sys.argv[1])
+          sprites=list(root.glob('waifu_bar_*.webp'))
+          assert len(sprites)==30, f"Expected exactly 30 sprites, got {len(sprites)}"
+          for file in sprites:
+              im=Image.open(file).convert('RGBA')
+              im=im.crop((0, 0, im.width, int(im.height * 0.815)))
+              im.save(file, 'WEBP', quality=90, method=5)
+          PY
+      - name: Verify unchanged original Kotlin, patch only BE7 logic
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sha256sum "$PROJECT_ROOT/app/src/main/java/com/hissatsu/perps/core/Engine.kt"
+          echo "5597f5f3526346c4a912bf3751c1c8ae1143acfaabc9b448d7452affa6bc578b  $PROJECT_ROOT/app/src/main/java/com/hissatsu/perps/core/Engine.kt" | sha256sum -c
+          echo "a130c0be10a06da874718ffe55913cc10db977240d46f36637158225bf3d096d  $PROJECT_ROOT/app/src/main/java/com/hissatsu/perps/core/wallet/LiveWallet.kt" | sha256sum -c
+          echo "903008353a3daf8bab9c54fe913e261bdaf382eae56a1c942078e4bbf605a61b  $PROJECT_ROOT/app/src/main/java/com/hissatsu/perps/core/RiskMath.kt" | sha256sum -c
+          base64 -d patches/hissatsu_141_be7.patch.gz.b64 | gzip -dc > be7.diff
+          echo "f4b38ea990ab25b6abf3eec311f8f88493d1cb87b074416865860e88416073bf  be7.diff" | sha256sum -c
+          patch -p1 -d "$PROJECT_ROOT" --dry-run < be7.diff
+          patch -p1 -d "$PROJECT_ROOT" < be7.diff
+          if grep -R -n 'GROSS_ROE_TRIGGER_PCT = 7.0' "$PROJECT_ROOT/app/src/main/java/com/hissatsu/perps/core/BreakEven7.kt"; then echo 'BE7 installed'; else exit 1; fi
+          printf 'Base: Hissatsu_Waifu_Gothic_1.4.1_UI_fix_sorgenti.zip\nFeature only: 15m confirmed candle, +7%% gross ROE => fee-aware stop at breakeven (Paper + Hyperliquid API).\nAll graphics, sizing, leverage, entry and TP rules unchanged.\n' > "$PROJECT_ROOT/CAMBIAMENTI_BE7.txt"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Compile and execute Kotlin tests
+        working-directory: ${{ env.PROJECT_ROOT }}
+        run: gradle --no-daemon --console=plain testDebugUnitTest
+      - name: Compile APK
+        working-directory: ${{ env.PROJECT_ROOT }}
+        run: gradle --no-daemon --console=plain assembleDebug
+      - name: Prepare exact source ZIP
+        shell: bash
+        run: |
+          cd "$PROJECT_ROOT"
+          zip -qr "$GITHUB_WORKSPACE/Hissatsu_Waifu_Gothic_1.4.1_UI_fix_BE7_sorgenti.zip" . -x '**/build/**' '**/.gradle/**'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hissatsu-Gothic-1.4.1-UI-fix-BE7-APK-and-Sources
+          path: |
+            source/**/app/build/outputs/apk/debug/*.apk
+            Hissatsu_Waifu_Gothic_1.4.1_UI_fix_BE7_sorgenti.zip
+          if-no-files-found: error
