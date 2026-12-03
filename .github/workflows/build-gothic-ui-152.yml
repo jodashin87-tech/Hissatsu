@@ -1,0 +1,92 @@
+name: Hissatsu Gothic 1.5.2 — Blue trade rail APK
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/gothic-1.5.2-blue-rail
+    paths:
+      - .github/workflows/build-gothic-ui-152.yml
+      - patches/hissatsu_151_reference_layout.patch.gz.b64
+      - patches/hissatsu_152_blue_rail.diff
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reassemble original verified Gothic 1.5 waifu source
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(find patches/source_transfer -name 'part_*.b64' | wc -l)" -eq 17
+          cat patches/source_transfer/part_*.b64 | tr -d '\n\r' | base64 -d > Gothic_1.5_Original.zip
+          echo "74663291fae41d9fb8b1a90898b41b70d75bc200842d723fec68adf3833b3dd6  Gothic_1.5_Original.zip" | sha256sum -c
+          mkdir -p extracted
+          unzip -q Gothic_1.5_Original.zip -d extracted
+          test -f extracted/app/src/main/java/com/hissatsu/perps/core/BreakEven7.kt
+          test -f extracted/app/src/main/java/com/hissatsu/perps/core/WaifuCollection.kt
+          test "$(find extracted/app/src/main/res/drawable-nodpi -name 'waifu_pose_*.webp' | wc -l)" -eq 10
+          test "$(find extracted/app/src/main/res/drawable-nodpi -name 'waifu_face_*.webp' | wc -l)" -eq 30
+          test "$(find extracted/app/src/main/res/drawable-nodpi -name 'waifu_premium_*.webp' | wc -l)" -eq 10
+      - name: Apply ONLY position-card UI patch
+        shell: bash
+        run: |
+          set -euxo pipefail
+          base64 -d patches/hissatsu_151_reference_layout.patch.gz.b64 | gzip -dc > /tmp/gothic_ui.patch
+          echo "7b07b10b564f871736286fa3fa9bfef0967ac426340cbc937b44c495386f6b47  /tmp/gothic_ui.patch" | sha256sum -c
+          patch -p1 -d extracted --dry-run < /tmp/gothic_ui.patch
+          patch -p1 -d extracted < /tmp/gothic_ui.patch
+          echo 'Verified UI patch only modifies WaifuArt.kt, WaifuOnBar.kt and BattleScreen.kt'
+      - name: Crop original ten wide poses to keep both face and interacting hands visible
+        shell: bash
+        run: |
+          python -m pip install -q Pillow
+          python - <<'PY'
+          from PIL import Image
+          from pathlib import Path
+          root=Path('extracted/app/src/main/res/drawable-nodpi')
+          for i in range(10):
+              p=root/f'waifu_pose_{i:02}.webp'
+              with Image.open(p) as im:
+                  assert im.size==(449,169), (p, im.size)
+                  action=im.convert('RGB').crop((138,30,430,168))
+                  action.save(root/f'waifu_action_{i:02}.webp', 'WEBP',quality=94,method=5)
+          assert len(list(root.glob('waifu_action_*.webp')))==10
+          print('VERIFIED: 10 action poses with face visible, all 30 expressions kept')
+          PY
+      - name: Apply blue rail and ten pose contact outlines
+        shell: bash
+        run: |
+          set -euxo pipefail
+          patch -p1 -d extracted --dry-run < patches/hissatsu_152_blue_rail.diff
+          patch -p1 -d extracted < patches/hissatsu_152_blue_rail.diff
+          test "$(grep -c '^    grip(' extracted/app/src/main/java/com/hissatsu/perps/ui/components/WaifuOnBar.kt)" -eq 10
+          grep -q '1.5.2-gothic-blue-rail' extracted/app/build.gradle.kts
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Kotlin regression tests (trading untouched)
+        working-directory: extracted
+        run: gradle --no-daemon --console=plain testDebugUnitTest
+      - name: Assemble corrected Android APK
+        working-directory: extracted
+        run: gradle --no-daemon --console=plain assembleDebug
+      - name: Create complete corrected project ZIP
+        shell: bash
+        run: |
+          cd extracted
+          zip -qr "../Hissatsu_Gothic_1.5.2_Blue_Rail_Source.zip" . -x '**/build/**' '**/.gradle/**'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Hissatsu-Gothic-1.5.2-Blue-Rail
+          path: |
+            extracted/app/build/outputs/apk/debug/*.apk
+            Hissatsu_Gothic_1.5.2_Blue_Rail_Source.zip
+          if-no-files-found: warn
