@@ -1,0 +1,47 @@
+name: BTC PreCross comparison (isolated research)
+on:
+  push:
+    branches:
+      - research/btc-precross-2026
+  workflow_dispatch:
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect source rules in Hissatsu ZIP
+        continue-on-error: true
+        run: |
+          unzip -q 'Hissatsu-sorgenti (2).zip' -d source
+          echo '--- source filenames ---'
+          find source -type f | head -45
+          echo '--- trading logic references ---'
+          grep -RniE 'macd|precross|atr|stop.?loss|take.?profit|risk|leverage|rsi|EMA' source --include='*.kt' --include='*.java' --include='*.md' | head -120 || true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: python -m pip install pandas numpy requests
+      - name: Run 1m historical BTC/USDT comparison
+        run: |
+          base64 -d research/btc_backtest.py.gz.b64 | gzip -dc > research/btc_backtest.py
+          python research/btc_backtest.py | tee research/research.log
+      - name: Publish result to run summary
+        if: always()
+        run: |
+          if [ -f backtest_results/summary.json ]; then
+            echo '## BTC 2025-12-03 to 2026-12-02 — confirmed MACD vs PreCross proxy' >> "$GITHUB_STEP_SUMMARY"
+            echo '\`\`\`json' >> "$GITHUB_STEP_SUMMARY"
+            cat backtest_results/summary.json >> "$GITHUB_STEP_SUMMARY"
+            echo '\`\`\`' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: btc-precross-research
+          path: |
+            backtest_results/**
+            research/research.log
+          if-no-files-found: warn
