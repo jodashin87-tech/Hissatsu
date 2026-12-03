@@ -35,6 +35,7 @@ jobs:
           p='research/btc_backtest.py'
           s=open(p).read()
           s=s.replace("if df.empty: raise ValueError('empty')", "df['ts']=pd.to_numeric(df.ts,errors='coerce')\\n            df=df.dropna(subset=['ts'])\\n            if df.empty: raise ValueError('empty')")
+          s=s.replace("df=df.dropna(subset=['ts'])", "df=df.dropna(subset=['ts'])\\n            for col in ['o','h','l','c','v']: df[col]=pd.to_numeric(df[col],errors='coerce')")
           s=s.replace('\\n','\n')
           open(p,'w').write(s)
           PY
