@@ -85,11 +85,11 @@ for freq in ("15min","1h","4h"):
                     np.where((livehist<0)&(prevlive>=0),-1,0)).astype(np.int8)
     live_direction[0]=0
     # A fully closed signal is visible only after its candle closes.
-    closed_dir=pd.Series(np.where((c.hist>0)&(c.hist.shift(1)<=0),1,
-                         np.where((c.hist<0)&(c.hist.shift(1)>=0),-1,0)),index=c.index)
+    closed_dir=pd.Series(np.where((c['hist']>0)&(c['hist'].shift(1)<=0),1,
+                         np.where((c['hist']<0)&(c['hist'].shift(1)>=0),-1,0)),index=c.index)
     closed_dir=closed_dir.reindex(event_times).fillna(0).to_numpy(dtype=np.int8)
     features[freq]=dict(
-        hist=completed.hist.to_numpy(),
+        hist=completed['hist'].to_numpy(),
         live=live_direction,
         confirmed=closed_dir,
         atr=completed.atr.to_numpy(),
