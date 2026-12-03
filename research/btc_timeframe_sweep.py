@@ -21,8 +21,9 @@ MARGIN_PCT=.08
 HOLD_MINUTES=24*60
 COOLDOWN=60
 
-MONTHS=list(pd.period_range("2025-11","2026-11",freq="M"))
+MONTHS=list(pd.period_range("2025-11","2026-10",freq="M"))
 URLS=[(str(m),f"https://data.binance.vision/data/spot/monthly/klines/BTCUSDT/1m/BTCUSDT-1m-{m}.zip") for m in MONTHS]
+URLS += [(f"2026-11-{d:02d}",f"https://data.binance.vision/data/spot/daily/klines/BTCUSDT/1m/BTCUSDT-1m-2026-11-{d:02d}.zip") for d in range(1,31)]
 URLS += [(f"2026-12-{d:02d}",f"https://data.binance.vision/data/spot/daily/klines/BTCUSDT/1m/BTCUSDT-1m-2026-12-{d:02d}.zip") for d in (1,2)]
 
 def download(item):
@@ -98,6 +99,7 @@ for freq in ("15min","1h","4h"):
     print("INDICATORS",freq,len(c),flush=True)
 
 times=df.index.to_numpy()
+month_keys=df.index.to_period("M").astype(str).to_numpy()
 opens=df.o.to_numpy()
 highs=df.h.to_numpy()
 lows=df.l.to_numpy()
@@ -188,7 +190,7 @@ def simulate(label,signal_tf,trend_tf,mode):
             marked+=position["side"]*(closes[i]-position["entry"])*position["size"]
         peak=max(peak,marked)
         dd=min(dd,(marked/peak-1)*100)
-        key=str(pd.Timestamp(t).to_period("M"))
+        key=month_keys[i]
         monthly[key]=marked
         if equity_at_cut is None and t>=cut:
             equity_at_cut=marked
