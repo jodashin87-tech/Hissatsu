@@ -19,6 +19,10 @@ jobs:
           find source -type f | head -45
           echo '--- trading logic references ---'
           grep -RniE 'macd|precross|atr|stop.?loss|take.?profit|risk|leverage|rsi|EMA' source --include='*.kt' --include='*.java' --include='*.md' | head -120 || true
+          for f in source/Hissatsu/README.md source/Hissatsu/app/src/main/java/com/hissatsu/perps/core/BotConfig.kt source/Hissatsu/app/src/main/java/com/hissatsu/perps/core/Indicators.kt source/Hissatsu/app/src/main/java/com/hissatsu/perps/core/Engine.kt; do
+            echo "SOURCE_FILE $f"
+            head -n 230 "$f"
+          done
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -27,6 +31,14 @@ jobs:
       - name: Run 1m historical BTC/USDT comparison
         run: |
           base64 -d research/btc_backtest.py.gz.b64 | gzip -dc > research/btc_backtest.py
+          python - <<'PY'
+          p='research/btc_backtest.py'
+          s=open(p).read()
+          s=s.replace("if df.empty: raise ValueError('empty')", "df['ts']=pd.to_numeric(df.ts,errors='coerce')\\n            df=df.dropna(subset=['ts'])\\n            if df.empty: raise ValueError('empty')")
+          s=s.replace('\\n','\n')
+          open(p,'w').write(s)
+          PY
+          set -o pipefail
           python research/btc_backtest.py | tee research/research.log
       - name: Publish result to run summary
         if: always()
