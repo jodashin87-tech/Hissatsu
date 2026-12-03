@@ -6,7 +6,6 @@ on:
       - feature/waifu-rewards-gothic1.5
     paths:
       - Hissatsu_Waifu_Gothic_1.5_Rewards_sorgenti.zip
-      - .github/workflows/build.yml
 jobs:
   build:
     runs-on: ubuntu-latest
