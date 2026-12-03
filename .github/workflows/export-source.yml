@@ -1,0 +1,20 @@
+name: Export original Hissatsu Android source archive
+on:
+  push:
+    branches:
+      - feature/hissatsu-breakeven7-20261203
+    paths:
+      - .github/workflows/export-source.yml
+  workflow_dispatch:
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sha256sum "Hissatsu-sorgenti (2).zip"
+          unzip -l "Hissatsu-sorgenti (2).zip" | tail -6
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hissatsu-original-source-zip
+          path: "Hissatsu-sorgenti (2).zip"
