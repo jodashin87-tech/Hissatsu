@@ -215,7 +215,7 @@ for name,fast,slow in strategies:
 pd.DataFrame(summary).to_csv(OUT/"summary.csv",index=False)
 pd.DataFrame(all_trades).to_csv(OUT/"trades.csv",index=False)
 pd.DataFrame(all_months).to_csv(OUT/"monthly_equity.csv",index=False)
-(OUT/"summary.json").write_text(json.dumps(summary,indent=2))
+(OUT/"summary.json").write_text(json.dumps(summary,indent=2,default=lambda o: o.item() if hasattr(o,'item') else str(o)))
 (OUT/"methodology.json").write_text(json.dumps(dict(
     symbol="BTCUSDT Binance spot public 1m; proxy for perpetual",
     dates=[str(FROM),str(TO)],source_rows=len(df),missing_minutes=missing,
@@ -228,5 +228,5 @@ pd.DataFrame(all_months).to_csv(OUT/"monthly_equity.csv",index=False)
     warning="NOT exact Hissatsu production signal, leverage, SL/TP or Hyperliquid execution; fees/slip are assumptions",
 ),indent=2))
 print("SUMMARY_JSON_START",flush=True)
-print(json.dumps(summary,indent=2),flush=True)
+print(json.dumps(summary,indent=2,default=lambda o: o.item() if hasattr(o,'item') else str(o)),flush=True)
 print("SUMMARY_JSON_END",flush=True)
