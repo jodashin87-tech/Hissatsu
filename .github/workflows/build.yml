@@ -29,6 +29,26 @@ jobs:
           echo "dir=$(dirname "$FILE")" >> "$GITHUB_OUTPUT"
           echo "Progetto in $(dirname "$FILE")"
 
+      - name: Correggi layout Waifu 1.4.1 senza toccare il trading
+        run: |
+          P="${{ steps.proj.outputs.dir }}"
+          cp patches/WaifuOnBar.kt "$P/app/src/main/java/com/hissatsu/perps/ui/components/WaifuOnBar.kt"
+          cp patches/GothicProgressBar.kt "$P/app/src/main/java/com/hissatsu/perps/ui/components/GothicProgressBar.kt"
+          cp patches/BattleScreen.kt "$P/app/src/main/java/com/hissatsu/perps/ui/screens/BattleScreen.kt"
+          python3 -m pip install -q Pillow
+          python3 - "$P/app/src/main/res/drawable" <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          import sys
+          root = Path(sys.argv[1])
+          sprites = list(root.glob('waifu_bar_*.webp'))
+          assert len(sprites) == 30, f'Sprite expected 30, got {len(sprites)}'
+          for p in sprites:
+              im = Image.open(p).convert('RGBA')
+              im = im.crop((0, 0, im.width, int(im.height * 0.815)))
+              im.save(p, 'WEBP', quality=90, method=5)
+          print('Updated 30 sprites, removed duplicate decorative slider')
+          PY
       - name: Java 17
         uses: actions/setup-java@v5
         with:
