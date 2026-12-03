@@ -22,6 +22,11 @@ jobs:
         run: |
           base64 -d research/hissatsu_multi100_replay.py.gz.b64 | gzip -dc > research/hissatsu_multi100_replay.py
           echo "f9f914393bbb5e2884c86d7f54702239b10630aadcf3209841b5792711d4dc39  research/hissatsu_multi100_replay.py" | sha256sum -c
+          python - <<'PY'
+          p='research/hissatsu_multi100_replay.py'
+          s=open(p).read().replace("json.dumps(report)", "json.dumps(report,default=float)").replace("json.dumps(reports,indent=2)", "json.dumps(reports,indent=2,default=float)")
+          open(p,'w').write(s)
+          PY
           python -m py_compile research/hissatsu_multi100_replay.py
       - name: Run 100-market 5-position portfolio comparison
         run: |
