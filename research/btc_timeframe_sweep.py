@@ -188,9 +188,8 @@ def simulate(label,signal_tf,trend_tf,mode):
             marked+=position["side"]*(closes[i]-position["entry"])*position["size"]
         peak=max(peak,marked)
         dd=min(dd,(marked/peak-1)*100)
-        if str(pd.Timestamp(t).astype("datetime64[M]")) not in monthly:
-            key=str(pd.Timestamp(t).to_period("M"))
-            monthly[key]=marked
+        key=str(pd.Timestamp(t).to_period("M"))
+        monthly[key]=marked
         if equity_at_cut is None and t>=cut:
             equity_at_cut=marked
     wins=sum(x["pnl"]>0 for x in trades)
