@@ -1,0 +1,41 @@
+name: BTC MACD 15m-1h-4h timeframe sweep
+on:
+  push:
+    branches:
+      - research/btc-precross-2026
+    paths:
+      - research/btc_timeframe_sweep.py
+      - .github/workflows/btc_timeframe_sweep.yml
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install pandas numpy requests
+      - name: Download BTC/USDT 1m and compare timeframes
+        run: |
+          set -o pipefail
+          python research/btc_timeframe_sweep.py | tee research/timeframe_sweep.log
+      - name: Summary
+        if: always()
+        run: |
+          if [ -f backtest_timeframes/summary.json ]; then
+            echo '## BTC 1m MACD timeframe variations — proxy, not identical APK' >> "$GITHUB_STEP_SUMMARY"
+            echo '~~~json' >> "$GITHUB_STEP_SUMMARY"
+            cat backtest_timeframes/summary.json >> "$GITHUB_STEP_SUMMARY"
+            echo '~~~' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: btc-timeframe-sweep-results
+          path: |
+            backtest_timeframes/**
+            research/timeframe_sweep.log
+          if-no-files-found: warn
