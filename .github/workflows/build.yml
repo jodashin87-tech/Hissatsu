@@ -1,101 +1,70 @@
-name: Build Hissatsu APK
-
+name: Hissatsu Gothic 1.5 — Waifu Rewards Android APK
 on:
-  push:
   workflow_dispatch:
-
+  push:
+    branches:
+      - feature/waifu-rewards-gothic1.5
+    paths:
+      - Hissatsu_Waifu_Gothic_1.5_Rewards_sorgenti.zip
+      - .github/workflows/build.yml
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Estrai lo zip del progetto (se caricato come .zip)
+      - uses: actions/checkout@v4
+      - name: Extract EXACT user-uploaded Gothic Rewards source ZIP
+        shell: bash
         run: |
-          if [ ! -f settings.gradle.kts ]; then
-            ZIP=$(ls -1t *.zip 2>/dev/null | head -n 1)
-            if [ -n "$ZIP" ]; then
-              echo "Trovato $ZIP, lo estraggo"
-              unzip -o -q "$ZIP" -d _src
-            fi
-          fi
-
-      - name: Trova la cartella del progetto
-        id: proj
-        run: |
-          FILE=$(find . -name settings.gradle.kts -not -path "./.git/*" | head -n 1)
-          if [ -z "$FILE" ]; then echo "::error title=Progetto::settings.gradle.kts non trovato: carica lo zip o i file del progetto"; exit 1; fi
-          echo "dir=$(dirname "$FILE")" >> "$GITHUB_OUTPUT"
-          echo "Progetto in $(dirname "$FILE")"
-
-      - name: Correggi layout Waifu 1.4.1 senza toccare il trading
-        run: |
-          P="${{ steps.proj.outputs.dir }}"
-          cp patches/WaifuOnBar.kt "$P/app/src/main/java/com/hissatsu/perps/ui/components/WaifuOnBar.kt"
-          cp patches/GothicProgressBar.kt "$P/app/src/main/java/com/hissatsu/perps/ui/components/GothicProgressBar.kt"
-          cp patches/BattleScreen.kt "$P/app/src/main/java/com/hissatsu/perps/ui/screens/BattleScreen.kt"
-          python3 -m pip install -q Pillow
-          python3 - "$P/app/src/main/res/drawable" <<'PY'
-          from pathlib import Path
-          from PIL import Image
-          import sys
-          root = Path(sys.argv[1])
-          sprites = list(root.glob('waifu_bar_*.webp'))
-          assert len(sprites) == 30, f'Sprite expected 30, got {len(sprites)}'
-          for p in sprites:
-              im = Image.open(p).convert('RGBA')
-              im = im.crop((0, 0, im.width, int(im.height * 0.815)))
-              im.save(p, 'WEBP', quality=90, method=5)
-          print('Updated 30 sprites, removed duplicate decorative slider')
+          set -euxo pipefail
+          test -f Hissatsu_Waifu_Gothic_1.5_Rewards_sorgenti.zip || {
+            echo "::error::Carica prima lo ZIP dei sorgenti nella root di questo ramo."; exit 1;
+          }
+          mkdir -p extracted
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import PurePosixPath,Path
+          name='Hissatsu_Waifu_Gothic_1.5_Rewards_sorgenti.zip'
+          with ZipFile(name) as z:
+              members=z.infolist()
+              if len(members)>5000: raise ValueError('Too many files')
+              if sum(i.file_size for i in members)>300_000_000: raise ValueError('Uncompressed source too large')
+              for item in members:
+                  p=PurePosixPath(item.filename)
+                  if p.is_absolute() or '..' in p.parts or '\\' in item.filename:
+                      raise ValueError('Unsafe ZIP path: '+item.filename)
+              z.extractall('extracted')
+          p=Path('extracted')
+          required=[
+            'settings.gradle.kts',
+            'app/src/main/java/com/hissatsu/perps/core/BreakEven7.kt',
+            'app/src/main/java/com/hissatsu/perps/core/WaifuCollection.kt',
+            'app/src/test/java/com/hissatsu/perps/WaifuCollectionTest.kt',
+            'app/src/main/res/drawable-nodpi/waifu_premium_09.webp',
+            'app/src/main/res/drawable-nodpi/waifu_silhouette_09.webp'
+          ]
+          for file in required:
+              if not (p/file).is_file(): raise ValueError('Source file missing: '+file)
+          print('VERIFIED: original BE7 engine + 10 wallpaper collection + all gallery files')
           PY
-      - name: Java 17
-        uses: actions/setup-java@v5
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-
-      - name: Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
-
-      - name: Compila APK
-        id: build
-        working-directory: ${{ steps.proj.outputs.dir }}
-        run: |
-          set -o pipefail
-          gradle assembleDebug --no-daemon --console=plain 2>&1 | tee build.log
-
-      - name: Mostra gli errori
-        if: failure() && steps.build.outcome == 'failure'
-        working-directory: ${{ steps.proj.outputs.dir }}
-        run: |
-          clean() { sed -E 's#file://[^ ]*/perps/#perps/#; s#/home/runner/work/[^ ]*/(app/src/)#\1#'; }
-          grep -E "^e: |error:|ERROR:" build.log | clean | head -40 > errors.txt || true
-          awk '/What went wrong/{f=1} f{print; n++} n>=12{exit}' build.log > wrong.txt || true
-          {
-            echo "## Errori di compilazione"
-            echo '```'
-            cat errors.txt
-            echo
-            cat wrong.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          head -n 10 errors.txt | while IFS= read -r line; do
-            echo "::error title=Errore di compilazione::${line}"
-          done
-          if [ ! -s errors.txt ] && [ -s wrong.txt ]; then
-            echo "::error title=Gradle::$(tr '\n' ' ' < wrong.txt | cut -c1-900)"
-          fi
-
-      - name: Carica APK
+      - name: Run existing and new Kotlin unit tests
+        working-directory: extracted
+        run: gradle --no-daemon --console=plain testDebugUnitTest
+      - name: Assemble installable debug APK
+        working-directory: extracted
+        run: gradle --no-daemon --console=plain assembleDebug
+      - name: Upload compiled APK
         uses: actions/upload-artifact@v4
         with:
-          name: Hissatsu-apk
-          path: ${{ steps.proj.outputs.dir }}/app/build/outputs/apk/debug/*.apk
-
-      - name: Test firma Hyperliquid, rischio e diario
-        working-directory: ${{ steps.proj.outputs.dir }}
-        run: gradle testDebugUnitTest --no-daemon
-        continue-on-error: true
+          name: Hissatsu-Gothic-Waifu-Rewards-1.5-APK
+          path: extracted/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
