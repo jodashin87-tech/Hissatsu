@@ -1,0 +1,72 @@
+name: Hissatsu Gothic 1.5 mixed 15m 4h plus 1h replay
+on:
+  push:
+    branches:
+      - research/hissatsu-mixed-15m1h-20261203
+    paths:
+      - .github/workflows/hissatsu_dual_tf_replay.yml
+      - research/hissatsu_mixed_logic.py.gz.b64
+  workflow_dispatch:
+jobs:
+  simulation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install research dependencies
+        run: python -m pip install pandas numpy requests
+      - name: Reconstruct unchanged reference and 10-percent compounded replay
+        shell: bash
+        run: |
+          set -euxo pipefail
+          base64 -d research/hissatsu_multi100_replay.py.gz.b64 | gzip -dc > research/hissatsu_multi100_replay.py
+          echo "f9f914393bbb5e2884c86d7f54702239b10630aadcf3209841b5792711d4dc39  research/hissatsu_multi100_replay.py" | sha256sum -c
+          base64 -d research/hissatsu_100_fixed_20261203.json.gz.b64 | gzip -dc > research/hissatsu_100_fixed_20261203.json
+          python research/patch_stop_sweep.py
+          python research/patch_stop_sweep_v2.py
+          python research/patch_stop_sweep_fixed.py
+          python research/patch_alloc10_compound.py
+      - name: Add actual Gothic 1.5 ATR-2R and secondary 15m-1h TP7 replay
+        shell: bash
+        run: |
+          set -euxo pipefail
+          base64 -d research/hissatsu_mixed_logic.py.gz.b64 | gzip -dc > research/hissatsu_mixed_logic.py
+          echo "099f909346c3bcc247d86f8227cc289b28cc135f578544eb64e664d3db9c103d  research/hissatsu_mixed_logic.py" | sha256sum -c
+          python - <<'PY'
+          from pathlib import Path
+          original=Path('research/hissatsu_alloc10_compound.py').read_text()
+          prefix=original.split('# Hissatsu RiskMath')[0]
+          assert len(prefix)>3000 and 'def fetch_coin' in prefix and 'FEATURES' in prefix
+          extra=Path('research/hissatsu_mixed_logic.py').read_text()
+          runner=Path('research/hissatsu_dual_tf_replay.py')
+          runner.write_text(prefix+extra)
+          compile(runner.read_text(),str(runner),'exec')
+          print('PREPARED',runner,'total bytes',runner.stat().st_size)
+          PY
+      - name: Run three shared-capital scenarios
+        shell: bash
+        run: |
+          set -o pipefail
+          PYTHONUNBUFFERED=1 python research/hissatsu_dual_tf_replay.py 2>&1 | tee research/hissatsu_mixed_log.txt
+      - name: Report
+        if: always()
+        shell: bash
+        run: |
+          if [ -f backtest_mix15m1h/summary.json ]; then
+            echo "## Gothic 1.5 — 4h ATR2R alone vs 1h TP7 alone vs both sharing 5 slots" >> "$GITHUB_STEP_SUMMARY"
+            echo '~~~json' >> "$GITHUB_STEP_SUMMARY"
+            cat backtest_mix15m1h/summary.json >> "$GITHUB_STEP_SUMMARY"
+            echo '~~~' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Hissatsu-Gothic-Mixed-15m1h-100markets-5positions
+          path: |
+            backtest_mix15m1h/**
+            research/hissatsu_dual_tf_replay.py
+            research/hissatsu_mixed_log.txt
+          if-no-files-found: warn
