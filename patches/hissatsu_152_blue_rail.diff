@@ -1,0 +1,186 @@
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -12,8 +12,8 @@
+         applicationId = "com.hissatsu.perps"
+         minSdk = 26
+         targetSdk = 35
+-        versionCode = 6
+-        versionName = "1.5.0-gothic-waifu-rewards-be7"
++        versionCode = 7
++        versionName = "1.5.2-gothic-blue-rail"
+     }
+ 
+     buildTypes {
+--- a/app/src/main/java/com/hissatsu/perps/ui/components/WaifuOnBar.kt
++++ b/app/src/main/java/com/hissatsu/perps/ui/components/WaifuOnBar.kt
+@@ -26,6 +26,14 @@
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.geometry.CornerRadius
++import androidx.compose.ui.graphics.ImageBitmap
++import androidx.compose.ui.graphics.Path
++import androidx.compose.ui.graphics.drawscope.DrawScope
++import androidx.compose.ui.graphics.drawscope.clipPath
++import androidx.compose.ui.graphics.drawscope.clipRect
++import androidx.compose.ui.res.imageResource
++import androidx.compose.ui.unit.IntOffset
++import androidx.compose.ui.unit.IntSize
+ import androidx.compose.ui.geometry.Offset
+ import androidx.compose.ui.geometry.Size
+ import androidx.compose.ui.graphics.Brush
+@@ -57,6 +65,9 @@
+         p.roePct > 0.5 -> Mood.WIN
+         else -> Mood.NEUTRAL
+     }
++    val rosterIndex = Math.floorMod(warrior, 10)
++    val pose = ImageBitmap.imageResource(WaifuArt.pose(rosterIndex))
++    val grip = railGrips[rosterIndex]
+     val pnl = p.upnl - p.fundingPaid
+     val win = pnl >= 0
+     val frame = RoundedCornerShape(14.dp)
+@@ -104,19 +115,18 @@
+                 Text("${p.leverage}×", color = Ink.Yellow, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+             }
+ 
+-            Row(Modifier.fillMaxWidth().height(110.dp)) {
+-                Box(
+-                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(bottomStart = 7.dp))
+-                        .background(Color(0xFF270F35))
+-                ) {
+-                    // Questa immagine e' un vero ritaglio panoramico, non un poster
+-                    // gigantesco ingrandito con CenterCrop: viso + posa sono visibili.
+-                    Image(
+-                        painter = painterResource(WaifuArt.action(warrior)),
+-                        contentDescription = "${WaifuArt.names[Math.floorMod(warrior,10)]} appoggiata sulla barra",
+-                        modifier = Modifier.fillMaxSize(),
+-                        contentScale = ContentScale.FillBounds
+-                    )
++            // The art and the live rail share one coordinate system.
++            // Source rails are clipped out; only the real progress rail is drawn.
++            Box(Modifier.fillMaxWidth().height(159.dp)) {
++            val artWidth = maxWidth - dataWidth
++            val railTop = 110.dp
++            Canvas(Modifier.width(artWidth).height(railTop)) {
++                clipRect(bottom = size.height) {
++                    drawArtToRail(pose, grip.level, size.width, size.height)
++                }
++            }
++            Row(Modifier.fillMaxWidth().height(railTop)) {
++                Box(Modifier.weight(1f).fillMaxHeight()) {
+                     // Colonna faccine dedicata; non copre il volto della waifu.
+                     Box(
+                         Modifier.align(Alignment.CenterStart).fillMaxHeight().width(33.dp)
+@@ -167,28 +177,28 @@
+             val entry = if (p.entry.isFinite() && span.isFinite() && abs(span) > 1e-10)
+                 ((p.entry - p.slPx) / span).coerceIn(0.0, 1.0).toFloat() else .5f
+             Column(
+-                Modifier.fillMaxWidth().height(49.dp)
++                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(49.dp)
+                     .background(Brush.verticalGradient(listOf(Color(0xFF32123E), purple)))
+-                    .padding(horizontal = 10.dp, vertical = 3.dp)
++                    .padding(horizontal = 10.dp)
+             ) {
+                 Canvas(Modifier.fillMaxWidth().height(24.dp)) {
+                     val inset = 6.dp.toPx()
+                     val w = size.width - 2 * inset
+                     if (w <= 0f) return@Canvas
+                     val barH = 12.dp.toPx()
+-                    val y = 5.dp.toPx()
++                    val y = 0f
+                     val corner = CornerRadius(barH / 2f)
+                     drawRoundRect(Color(0xFF0F0918), Offset(inset - 2.dp.toPx(), y - 2.dp.toPx()),
+                         Size(w + 4.dp.toPx(), barH + 4.dp.toPx()), CornerRadius(barH / 2f))
+                     drawRoundRect(
+-                        Brush.horizontalGradient(listOf(Color(0xFFFF5EA1), Color(0xFFB264EE), Color(0xFF44DCAD))),
++                        Brush.horizontalGradient(listOf(Color(0xFF506AFF), Color(0xFF359AF6), Color(0xFF62D9FF))),
+                         Offset(inset, y), Size(w, barH), corner
+                     )
+-                    drawRoundRect(Color(0xC1160B29), Offset(inset + w * animated, y), Size(w * (1f - animated), barH), corner)
++                    drawRoundRect(Color(0xAA16244A), Offset(inset + w * animated, y), Size(w * (1f - animated), barH), corner)
+                     drawRoundRect(Color(0xFFFFD990), Offset(inset, y), Size(w, barH), corner,
+                         style = Stroke(1.5.dp.toPx()))
+                     val ix = inset + w * entry
+-                    drawLine(Color.White, Offset(ix, y - 4.dp.toPx()), Offset(ix, y + barH + 4.dp.toPx()), 2.dp.toPx())
++                    drawLine(Color.White, Offset(ix, y), Offset(ix, y + barH + 4.dp.toPx()), 2.dp.toPx())
+                     val cx = inset + w * animated
+                     drawCircle(Color(0xFF2C1038), 7.dp.toPx(), Offset(cx, y + barH / 2f))
+                     drawCircle(Color(0xFFFFD990), 4.5.dp.toPx(), Offset(cx, y + barH / 2f))
+@@ -198,8 +208,78 @@
+                     Text("${(target * 100).roundToInt()}%  ·  ingresso │", color = Ink.Yellow, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                 }
+             }
++            // Small per-character contours preserve fingers, sleeves or fins in
++            // front of the live rail while leaving the marker in the foreground.
++            Canvas(Modifier.width(artWidth).height(railTop + 9.dp)) {
++                val top = railTop.toPx()
++                val scaleX = size.width / 311f
++                val scaleY = top / (grip.level - poseTop)
++                val reveal = Path()
++                grip.foreground.forEach { line ->
++                    reveal.moveTo(line.first().first * scaleX, top)
++                    line.forEach { (x, y) ->
++                        reveal.lineTo(x * scaleX, top + (y - grip.level) * scaleY)
++                    }
++                    reveal.lineTo(line.last().first * scaleX, top)
++                    reveal.close()
++                }
++                // Do not cover the current price cursor or the entry tick.
++                val cardWidth = maxWidth.toPx()
++                val edge = 16.dp.toPx()
++                val range = (cardWidth - 2 * edge).coerceAtLeast(0f)
++                val pX = edge + animated * range
++                val entryX = edge + entry * range
++                val foregroundExclusion = Path().apply {
++                    addRect(androidx.compose.ui.geometry.Rect(pX - 8.dp.toPx(), top, pX + 8.dp.toPx(), size.height))
++                    addRect(androidx.compose.ui.geometry.Rect(entryX - 2.dp.toPx(), top, entryX + 2.dp.toPx(), size.height))
++                }
++                clipRect(top = top) {
++                    clipPath(reveal) {
++                        clipPath(foregroundExclusion, clipOp = androidx.compose.ui.graphics.ClipOp.Difference) {
++                            drawArtToRail(pose, grip.level, size.width, top)
++                        }
++                    }
++                }
++            }
++            }
+         }
+     }
++}
++
++private const val poseTop = 14
++
++private data class RailGrip(val level: Int, val foreground: List<List<Pair<Int, Int>>>)
++private fun grip(level: Int, vararg contours: List<Pair<Int, Int>>) =
++    RailGrip(level, contours.toList())
++
++// Coordinates in the original illustration, relative to x=138, y=30.
++private val railGrips = listOf(
++    grip(113, listOf(172 to 113, 181 to 126, 191 to 130, 202 to 124, 207 to 113),
++        listOf(246 to 113, 248 to 120, 255 to 125, 267 to 124, 279 to 119, 286 to 113)), // Valeria
++    grip(113, listOf(278 to 113, 285 to 121, 296 to 121, 304 to 117, 309 to 113)), // Nexia
++    grip(117, listOf(211 to 117, 218 to 126, 230 to 131, 242 to 126, 252 to 117)), // Mirelle
++    grip(116, listOf(104 to 116, 105 to 126, 120 to 133, 136 to 133, 148 to 126, 152 to 116),
++        listOf(204 to 116, 213 to 124, 226 to 128, 239 to 126, 249 to 121, 253 to 116)), // Elys
++    grip(116, listOf(215 to 116, 220 to 124, 234 to 131, 258 to 132, 275 to 126, 288 to 116)), // Seraphine
++    grip(116, listOf(199 to 116, 199 to 124, 210 to 130, 230 to 128, 242 to 116),
++        listOf(295 to 116, 301 to 119, 308 to 121, 310 to 116)), // Aerin
++    grip(105, listOf(275 to 105, 279 to 112, 288 to 113, 300 to 109, 307 to 105)), // Kagura
++    grip(108, listOf(48 to 108, 58 to 121, 67 to 127, 83 to 130, 94 to 126, 101 to 116, 107 to 108),
++        listOf(218 to 108, 222 to 119, 232 to 128, 245 to 128, 258 to 119, 265 to 108)), // Liryen
++    grip(107, listOf(290 to 107, 293 to 115, 301 to 118, 307 to 114, 310 to 107)), // Zara
++    grip(109, listOf(237 to 109, 236 to 121, 245 to 129, 256 to 128, 265 to 117, 270 to 109),
++        listOf(295 to 109, 298 to 116, 306 to 118, 310 to 109)), // Ishtar
++)
++
++private fun DrawScope.drawArtToRail(art: ImageBitmap, level: Int, width: Float, y: Float) {
++    // All coordinates stay with the source aspect mapping at every card width.
++    val h = (138 - poseTop) * y / (level - poseTop)
++    drawImage(
++        image = art,
++        srcOffset = IntOffset(138, 30 + poseTop),
++        srcSize = IntSize(311, 138 - poseTop),
++        dstSize = IntSize(width.roundToInt().coerceAtLeast(1), h.roundToInt().coerceAtLeast(1)),
++    )
+ }
+ 
+ @Composable
