@@ -1,0 +1,46 @@
+name: Hissatsu 100-coin 5-position portfolio replay
+on:
+  push:
+    branches:
+      - research/btc-precross-2026
+    paths:
+      - research/hissatsu_multi100_replay.py.gz.b64
+      - .github/workflows/hissatsu_multi100_replay.yml
+  workflow_dispatch:
+jobs:
+  portfolio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install research dependencies
+        run: python -m pip install pandas numpy requests
+      - name: Verify and decompress source
+        run: |
+          echo "1b83083ca0fcf30998b79668f01acbc5c5d4d1a7618306ed4c08efeb51039fc3  research/hissatsu_multi100_replay.py.gz.b64" | sha256sum -c
+          base64 -d research/hissatsu_multi100_replay.py.gz.b64 | gzip -dc > research/hissatsu_multi100_replay.py
+          python -m py_compile research/hissatsu_multi100_replay.py
+      - name: Run 100-market 5-position portfolio comparison
+        run: |
+          set -o pipefail
+          PYTHONUNBUFFERED=1 python research/hissatsu_multi100_replay.py 2>&1 | tee research/hissatsu_multi100.log
+      - name: Show summary
+        if: always()
+        run: |
+          if [ -f backtest_multi100/summary.json ]; then
+            echo "## 100-coin, five simultaneous positions — Hissatsu-like approximated replay" >> "$GITHUB_STEP_SUMMARY"
+            echo '~~~json' >> "$GITHUB_STEP_SUMMARY"
+            cat backtest_multi100/summary.json >> "$GITHUB_STEP_SUMMARY"
+            echo '~~~' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hissatsu-multi100-5-position-report
+          path: |
+            backtest_multi100/**
+            research/hissatsu_multi100.log
+          if-no-files-found: warn
