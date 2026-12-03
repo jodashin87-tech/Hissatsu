@@ -1,0 +1,23 @@
+name: Audit Hissatsu live wallet integration
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - research/btc-precross-2026
+    paths:
+      - .github/workflows/hissatsu_live_audit.yml
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect wallet integration without secrets
+        run: |
+          set -e
+          unzip -q "Hissatsu-sorgenti (2).zip" -d audit_src
+          echo "=== WALLET FILES ==="
+          find audit_src -type f \( -name '*.kt' -o -name '*.java' \) | grep -Ei 'wallet|hyperliquid|metamask|api|trade|connect|sign|position|botconfig|risk' | head -90
+          echo "=== WALLET METHOD REFS ==="
+          grep -RniE 'class (TradingWallet|RealWallet|LiveWallet|PaperWallet)|interface TradingWallet|fun (open|close|place|equity|available|managedCount)|approveAgent|apiWallet|metaMask|walletConnect|WalletConnect|openPosition|updateStop|stopLoss|tpPx|slPx' audit_src/Hissatsu/app/src/main/java | head -175 || true
+          echo "=== WALLET SOURCES ==="
+          find audit_src/Hissatsu/app/src/main/java -type f \( -name '*.kt' -o -name '*.java' \) | grep -Ei '/wallet/' | while read f; do echo "=== FILE: $f ==="; sed -n '1,240p' "$f"; done
