@@ -38,7 +38,17 @@
      val pnl = p.upnl - p.fundingPaid
      val win = pnl >= 0
      val frame = RoundedCornerShape(14.dp)
-@@ -104,19 +115,18 @@
+@@ -70,7 +81,8 @@
+             .background(Brush.verticalGradient(listOf(Color(0xFF40184D), Color(0xFF16091F))))
+             .border(1.4.dp, Ink.Yellow.copy(alpha = 0.95f), frame)
+     ) {
+-        val dataWidth = (maxWidth * 0.435f).coerceIn(138.dp, 174.dp)
++        val cardWidthDp = maxWidth
++        val dataWidth = (cardWidthDp * 0.435f).coerceIn(138.dp, 174.dp)
+ 
+         Column(Modifier.fillMaxSize()) {
+             // Una sola intestazione, senza doppioni di nome/moneta/PNL.
+@@ -104,19 +116,18 @@
                  Text("${p.leverage}×", color = Ink.Yellow, fontSize = 10.sp, fontWeight = FontWeight.Bold)
              }
  
@@ -58,7 +68,7 @@
 +            // The art and the live rail share one coordinate system.
 +            // Source rails are clipped out; only the real progress rail is drawn.
 +            Box(Modifier.fillMaxWidth().height(159.dp)) {
-+            val artWidth = maxWidth - dataWidth
++            val artWidth = cardWidthDp - dataWidth
 +            val railTop = 110.dp
 +            Canvas(Modifier.width(artWidth).height(railTop)) {
 +                clipRect(bottom = size.height) {
@@ -70,7 +80,7 @@
                      // Colonna faccine dedicata; non copre il volto della waifu.
                      Box(
                          Modifier.align(Alignment.CenterStart).fillMaxHeight().width(33.dp)
-@@ -167,28 +177,28 @@
+@@ -167,28 +178,28 @@
              val entry = if (p.entry.isFinite() && span.isFinite() && abs(span) > 1e-10)
                  ((p.entry - p.slPx) / span).coerceIn(0.0, 1.0).toFloat() else .5f
              Column(
@@ -105,7 +115,7 @@
                      val cx = inset + w * animated
                      drawCircle(Color(0xFF2C1038), 7.dp.toPx(), Offset(cx, y + barH / 2f))
                      drawCircle(Color(0xFFFFD990), 4.5.dp.toPx(), Offset(cx, y + barH / 2f))
-@@ -198,8 +208,78 @@
+@@ -198,8 +209,78 @@
                      Text("${(target * 100).roundToInt()}%  ·  ingresso │", color = Ink.Yellow, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                  }
              }
@@ -125,7 +135,7 @@
 +                    reveal.close()
 +                }
 +                // Do not cover the current price cursor or the entry tick.
-+                val cardWidth = maxWidth.toPx()
++                val cardWidth = cardWidthDp.toPx()
 +                val edge = 16.dp.toPx()
 +                val range = (cardWidth - 2 * edge).coerceAtLeast(0f)
 +                val pX = edge + animated * range
