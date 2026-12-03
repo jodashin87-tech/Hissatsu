@@ -1,4 +1,4 @@
-name: Audit Hissatsu live wallet integration
+name: Audit Hissatsu live order update and sizing
 on:
   workflow_dispatch:
   push:
@@ -11,13 +11,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Inspect wallet integration without secrets
-        run: |
-          set -e
+      - run: |
           unzip -q "Hissatsu-sorgenti (2).zip" -d audit_src
-          echo "=== WALLET FILES ==="
-          find audit_src -type f \( -name '*.kt' -o -name '*.java' \) | grep -Ei 'wallet|hyperliquid|metamask|api|trade|connect|sign|position|botconfig|risk' | head -90
-          echo "=== WALLET METHOD REFS ==="
-          grep -RniE 'class (TradingWallet|RealWallet|LiveWallet|PaperWallet)|interface TradingWallet|fun (open|close|place|equity|available|managedCount)|approveAgent|apiWallet|metaMask|walletConnect|WalletConnect|openPosition|updateStop|stopLoss|tpPx|slPx' audit_src/Hissatsu/app/src/main/java | head -175 || true
-          echo "=== WALLET SOURCES ==="
-          find audit_src/Hissatsu/app/src/main/java -type f \( -name '*.kt' -o -name '*.java' \) | grep -Ei '/wallet/' | while read f; do echo "=== FILE: $f ==="; sed -n '1,240p' "$f"; done
+          root="audit_src/Hissatsu/app/src/main/java/com/hissatsu/perps/core"
+          echo "=== TRADING WALLET ==="
+          sed -n '1,95p' "$root/wallet/TradingWallet.kt"
+          echo "=== LIVE WALLET REST ==="
+          sed -n '226,395p' "$root/wallet/LiveWallet.kt"
+          echo "=== HL EXCHANGE ==="
+          sed -n '1,310p' "$root/hl/HlExchange.kt"
+          echo "=== BOT CONFIG ==="
+          sed -n '1,170p' "$root/BotConfig.kt"
+          echo "=== PAPER WALLET ==="
+          sed -n '20,115p' "$root/wallet/PaperWallet.kt"
+          echo "=== ENGINE EXCERPT ==="
+          sed -n '250,315p' "$root/Engine.kt"
+          echo "=== API AGENT PATHS ==="
+          find "$root/hl" -type f -maxdepth 2 -name '*.kt' | xargs grep -nE 'modify|update|cancel|trigger|approveAgent|placeOrders|Wallet|Sign|stop' | head -80
