@@ -68,14 +68,14 @@ jobs:
               global s
               assert s.count(old)==1, (old, s.count(old))
               s=s.replace(old,new,1)
-          replace_once("TP_OVERRIDE=None\n", "TP_OVERRIDE=.06\nBE_TRIGGER=7.0\n")
+          replace_once("TP_OVERRIDE=None\n", "TP_OVERRIDE=None\nBE_TRIGGER=7.0\n")
           replace_once("                if gross_roe_pct>=7:", "                if gross_roe_pct>=BE_TRIGGER:")
           # A new stop must remain on the valid side of the current close. Keep the
           # same conservative cost-adjusted stop formula for direct comparability.
           replace_once("                    if improves and below_tp:", "                    valid_side=side*(float(cl[k,t])-beprice)>0\n                    if improves and below_tp and valid_side:")
           assert s.count("label='4h_TP6' if TP_OVERRIDE is not None else '4h_2R_control'")==1
           s=s.replace("label='4h_TP6' if TP_OVERRIDE is not None else '4h_2R_control'", "label=f'TP6_BE{int(BE_TRIGGER)}'")
-          replace_once("for TP_OVERRIDE in (None,.06):\n    scenario='4h_TP6' if TP_OVERRIDE is not None else '4h_2R_control'", "for BE_TRIGGER in (7.0,2.0,3.0,4.0,5.0):\n    scenario=f'TP6_BE{int(BE_TRIGGER)}'")
+          replace_once("for TP_OVERRIDE in (None,.06):\n    scenario='4h_TP6' if TP_OVERRIDE is not None else '4h_2R_control'", "TP_OVERRIDE=.06\nfor BE_TRIGGER in (7.0,2.0,3.0,4.0,5.0):\n    scenario=f'TP6_BE{int(BE_TRIGGER)}'")
           replace_once("'be7_from_confirmed_15m_candle':True", "'be_gross_roe_trigger_pct':BE_TRIGGER,'confirmed_15m_candle':True")
           replace_once("OUT = Path('backtest_tp6')", "OUT = Path('backtest_tp6_be_sweep')")
           # Report additional distinction between stop-outs before and after ratchet.
