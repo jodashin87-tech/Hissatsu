@@ -46,19 +46,15 @@ jobs:
           # For TP6 only, solve net PnL using actual slipped entry and modeled exit fill.
           s=s.replace("OUT = Path('backtest_mix15m1h')", "OUT = Path('backtest_tp6')")
           s=s.replace("def trade_plan(entry, side, atr_pct, coin_cap, equity, route):", "TP_OVERRIDE=None\n\ndef trade_plan(entry, side, atr_pct, coin_cap, equity, route):")
-          s=s.replace("        if route=='4h_2R':\n            stop_loss_net", """        if TP_OVERRIDE is not None:
-              exit_ratio=(side+FEE+TP_OVERRIDE/lev)/(side-FEE)
-              trigger_ratio=exit_ratio/(1-side*SLIPPAGE)
-              gain_fraction=side*(trigger_ratio-1)
-          elif route=='4h_2R':
-              stop_loss_net""".replace("\n              ","\n            ").replace("\n          elif","\n        elif"))
+          old="        if route=='4h_2R':\n            stop_loss_net"
+          new="        if TP_OVERRIDE is not None:\n            exit_ratio=(side+FEE+TP_OVERRIDE/lev)/(side-FEE)\n            trigger_ratio=exit_ratio/(1-side*SLIPPAGE)\n            gain_fraction=side*(trigger_ratio-1)\n        elif route=='4h_2R':\n            stop_loss_net"
+          assert old in s
+          s=s.replace(old,new,1)
           # Record actual variant names while leaving signal selection on 4h_only.
           s=s.replace("    cash=100.0;positions={}", "    label='4h_TP6' if TP_OVERRIDE is not None else '4h_2R_control'\n    cash=100.0;positions={}")
           s=s.replace("scenario=variant", "scenario=label")
           s=s.replace("tp_model='ATR 2R netto' if p['route']=='4h_2R' else '7% ROE netto'", "tp_model='6% ROE netto' if TP_OVERRIDE is not None else 'ATR 2R netto'")
-          s=s.replace("for scenario in ('4h_only','1h_only','hybrid'):\n    report,ev,mo=replay_variant(scenario)", """for TP_OVERRIDE in (None,.06):
-              scenario='4h_TP6' if TP_OVERRIDE is not None else '4h_2R_control'
-              report,ev,mo=replay_variant('4h_only')""".replace("\n              ","\n    "))
+          s=s.replace("for scenario in ('4h_only','1h_only','hybrid'):\n    report,ev,mo=replay_variant(scenario)", "for TP_OVERRIDE in (None,.06):\n    scenario='4h_TP6' if TP_OVERRIDE is not None else '4h_2R_control'\n    report,ev,mo=replay_variant('4h_only')")
           # Correct the generated method notes, rather than preserve old hybrid text.
           start=s.index("(OUT/'methodology.md').write_text(")
           end=s.index("print('COMPLETE'",start)
