@@ -44,7 +44,7 @@ jobs:
           s=prefix+extra
           # Identical 4h signal engine, leverage selection, ATR stop, and BE7.
           # For TP6 only, solve net PnL using actual slipped entry and modeled exit fill.
-          s=s.replace("OUT = Path('backtest_tp6')", "OUT = Path('backtest_tp6')")
+          s=s.replace("OUT = Path('backtest_mix15m1h')", "OUT = Path('backtest_tp6')")
           s=s.replace("def trade_plan(entry, side, atr_pct, coin_cap, equity, route):", "TP_OVERRIDE=None\n\ndef trade_plan(entry, side, atr_pct, coin_cap, equity, route):")
           s=s.replace("        if route=='4h_2R':\n            stop_loss_net", """        if TP_OVERRIDE is not None:
               exit_ratio=(side+FEE+TP_OVERRIDE/lev)/(side-FEE)
