@@ -1,0 +1,97 @@
+name: Hissatsu Gothic 1.5.1 TP6 controlled replay
+on:
+  push:
+    branches:
+      - research/hissatsu-mixed-15m1h-20261203
+    paths:
+      - .github/workflows/hissatsu_tp6_replay.yml
+  workflow_dispatch:
+jobs:
+  simulation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install research dependencies
+        run: python -m pip install pandas numpy requests
+      - name: Reconstruct unchanged reference and 10-percent compounded replay
+        shell: bash
+        run: |
+          set -euxo pipefail
+          base64 -d research/hissatsu_multi100_replay.py.gz.b64 | gzip -dc > research/hissatsu_multi100_replay.py
+          echo "f9f914393bbb5e2884c86d7f54702239b10630aadcf3209841b5792711d4dc39  research/hissatsu_multi100_replay.py" | sha256sum -c
+          base64 -d research/hissatsu_100_fixed_20261203.json.gz.b64 | gzip -dc > research/hissatsu_100_fixed_20261203.json
+          python research/patch_stop_sweep.py
+          python research/patch_stop_sweep_v2.py
+          python research/patch_stop_sweep_fixed.py
+          python research/patch_alloc10_compound.py
+      - name: Add actual Gothic 1.5 ATR-2R and secondary 15m-1h TP7 replay
+        shell: bash
+        run: |
+          set -euxo pipefail
+          base64 -d research/hissatsu_mixed_logic.py.gz.b64 | gzip -dc > research/hissatsu_mixed_logic.py
+          echo "099f909346c3bcc247d86f8227cc289b28cc135f578544eb64e664d3db9c103d  research/hissatsu_mixed_logic.py" | sha256sum -c
+          python - <<'PY'
+          from pathlib import Path
+          original=Path('research/hissatsu_alloc10_compound.py').read_text()
+          prefix=original.split('# Hissatsu RiskMath')[0]
+          assert len(prefix)>3000 and 'def fetch_coin' in prefix and 'FEATURES' in prefix
+          extra=Path('research/hissatsu_mixed_logic.py').read_text()
+          runner=Path('research/hissatsu_dual_tf_replay.py')
+          s=prefix+extra
+          # Identical 4h signal engine, leverage selection, ATR stop, and BE7.
+          # For TP6 only, solve net PnL using actual slipped entry and modeled exit fill.
+          s=s.replace("OUT = Path('backtest_tp6')", "OUT = Path('backtest_tp6')")
+          s=s.replace("def trade_plan(entry, side, atr_pct, coin_cap, equity, route):", "TP_OVERRIDE=None\n\ndef trade_plan(entry, side, atr_pct, coin_cap, equity, route):")
+          s=s.replace("        if route=='4h_2R':\n            stop_loss_net", """        if TP_OVERRIDE is not None:
+              exit_ratio=(side+FEE+TP_OVERRIDE/lev)/(side-FEE)
+              trigger_ratio=exit_ratio/(1-side*SLIPPAGE)
+              gain_fraction=side*(trigger_ratio-1)
+          elif route=='4h_2R':
+              stop_loss_net""".replace("\n              ","\n            ").replace("\n          elif","\n        elif"))
+          # Record actual variant names while leaving signal selection on 4h_only.
+          s=s.replace("    cash=100.0;positions={}", "    label='4h_TP6' if TP_OVERRIDE is not None else '4h_2R_control'\n    cash=100.0;positions={}")
+          s=s.replace("scenario=variant", "scenario=label")
+          s=s.replace("tp_model='ATR 2R netto' if p['route']=='4h_2R' else '7% ROE netto'", "tp_model='6% ROE netto' if TP_OVERRIDE is not None else 'ATR 2R netto'")
+          s=s.replace("for scenario in ('4h_only','1h_only','hybrid'):\n    report,ev,mo=replay_variant(scenario)", """for TP_OVERRIDE in (None,.06):
+              scenario='4h_TP6' if TP_OVERRIDE is not None else '4h_2R_control'
+              report,ev,mo=replay_variant('4h_only')""".replace("\n              ","\n    "))
+          # Correct the generated method notes, rather than preserve old hybrid text.
+          start=s.index("(OUT/'methodology.md').write_text(")
+          end=s.index("print('COMPLETE'",start)
+          s=s[:start]+"""(OUT/'methodology.md').write_text('''# Gothic 1.5.1 fixed TP6 controlled comparison
+          Same frozen 2026-12-03 Hyperliquid top100 snapshot, matched Binance USD-M futures 15m archives, 2025-12-03 to 2026-12-02 UTC, same 15m MACD pre-cross and 4h trend proxy, 100 USD initial equity, 10% compounded total equity margin per entry, 5 global positions, same automatic leverage selection, ATR1.8 stop with 0.6% price floor, original BE7 at confirmed candle close. Baseline uses original ATR2R net target. TP6 uses a fixed +6% net ROE target, solved against actual simulated entry and exit fill including modeled fees/slippage (without double-charging entry slippage). Target reach filter and minimum notional retained, so entries and leverage may change indirectly. At gaps/same-candle stop and TP, original stop-first conservative rule retained. Fee 0.045%, adverse slippage 0.05% per side. Python approximation, not APK runtime. No historical funding, real mark prices, exchange execution or historical universe membership. Survivor bias and incomplete coverage. No trading deployment.
+          ''')
+          """+s[end:]
+          assert "if TP_OVERRIDE is not None:" in s and "for TP_OVERRIDE in (None,.06):" in s
+          runner.write_text(s)
+          compile(runner.read_text(),str(runner),'exec')
+          print('PREPARED',runner,'total bytes',runner.stat().st_size)
+          PY
+      - name: Run ATR2R control and fixed net TP6
+        shell: bash
+        run: |
+          set -o pipefail
+          PYTHONUNBUFFERED=1 python research/hissatsu_dual_tf_replay.py 2>&1 | tee research/hissatsu_mixed_log.txt
+      - name: Report
+        if: always()
+        shell: bash
+        run: |
+          if [ -f backtest_tp6/summary.json ]; then
+            echo "## Gothic 1.5 — 4h ATR2R vs 4h fixed net TP6" >> "$GITHUB_STEP_SUMMARY"
+            echo '~~~json' >> "$GITHUB_STEP_SUMMARY"
+            cat backtest_tp6/summary.json >> "$GITHUB_STEP_SUMMARY"
+            echo '~~~' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Hissatsu-Gothic-TP6-comparison
+          path: |
+            backtest_tp6/**
+            research/hissatsu_dual_tf_replay.py
+            research/hissatsu_mixed_log.txt
+          if-no-files-found: warn
