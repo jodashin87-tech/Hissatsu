@@ -1,0 +1,112 @@
+name: Hissatsu BTC MACD cross strength A B C
+on:
+  push:
+    branches:
+      - research/hissatsu-mixed-15m1h-20261203
+    paths:
+      - .github/workflows/hissatsu_btc_cross_strength.yml
+  workflow_dispatch:
+jobs:
+  simulation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install research dependencies
+        run: python -m pip install pandas numpy requests
+      - name: Reconstruct unchanged reference and 10-percent compounded replay
+        shell: bash
+        run: |
+          set -euxo pipefail
+          base64 -d research/hissatsu_multi100_replay.py.gz.b64 | gzip -dc > research/hissatsu_multi100_replay.py
+          echo "f9f914393bbb5e2884c86d7f54702239b10630aadcf3209841b5792711d4dc39  research/hissatsu_multi100_replay.py" | sha256sum -c
+          base64 -d research/hissatsu_100_fixed_20261203.json.gz.b64 | gzip -dc > research/hissatsu_100_fixed_20261203.json
+          python research/patch_stop_sweep.py
+          python research/patch_stop_sweep_v2.py
+          python research/patch_stop_sweep_fixed.py
+          python research/patch_alloc10_compound.py
+      - name: Add actual Gothic 1.5 ATR-2R and secondary 15m-1h TP7 replay
+        shell: bash
+        run: |
+          set -euxo pipefail
+          base64 -d research/hissatsu_mixed_logic.py.gz.b64 | gzip -dc > research/hissatsu_mixed_logic.py
+          echo "099f909346c3bcc247d86f8227cc289b28cc135f578544eb64e664d3db9c103d  research/hissatsu_mixed_logic.py" | sha256sum -c
+          python - <<'PY'
+          from pathlib import Path
+          original=Path('research/hissatsu_alloc10_compound.py').read_text()
+          prefix=original.split('# Hissatsu RiskMath')[0]
+          assert len(prefix)>3000 and 'def fetch_coin' in prefix and 'FEATURES' in prefix
+          extra=Path('research/hissatsu_mixed_logic.py').read_text()
+          runner=Path('research/hissatsu_dual_tf_replay.py')
+          s=prefix+extra
+          def replace(old,new):
+              global s
+              assert s.count(old)==1,(old,s.count(old))
+              s=s.replace(old,new,1)
+          replace("top.sort(key=lambda m:m['coin'])","top=[m for m in top if m['coin']=='BTC']\nassert len(top)==1")
+          replace("if len(use)<25:","if len(use)!=1:")
+          replace("OUT = Path('backtest_mix15m1h')","OUT = Path('backtest_btc_strength')")
+          replace("def signals_for_tf(t,movers,positions,cooldown,tf,counts):","FILTER_MODE='control'\n\ndef signals_for_tf(t,movers,positions,cooldown,tf,counts):")
+          # The confirmation mode evaluates the ORIGINAL signal from previous bar
+          # while only accessing confirmed data at the current decision timestamp.
+          replace("    ff=features['15m']; tt=features[tf]\n    choices=[]","    ff=features['15m']; tt=features[tf]\n    decision=t\n    if FILTER_MODE=='B':t-=1\n    choices=[]")
+          replace("if k in positions or t-cooldown.get(k,-999999)<4 or q24[k,t]<MIN_VOL:continue","if k in positions or decision-cooldown.get(k,-999999)<4 or q24[k,t]<MIN_VOL:continue")
+          replace("        if probability>=MIN_PROB:\n            result.append", """        if probability>=MIN_PROB:
+              counts['qualified_base']+=1
+              # All directional quantities normalized by ATR; symmetry for shorts.
+              j=decision
+              h=float(ff['livehist'][k,j]); hp=float(ff['prevhist'][k,j])
+              hpp=float(ff['prev2'][k,j])
+              slope=side*(float(ff['dif'][k,j])-float(ff['dif'][k,j-1]))/atr
+              expansion=side*(h-hp)/atr
+              if FILTER_MODE=='A':
+                  ok=side*h>0 and expansion>0
+              elif FILTER_MODE=='B':
+                  ok=side*hp>0 and side*h>side*hp and slope>0 and side*tt['livehist'][k,j]>0
+              elif FILTER_MODE=='C':
+                  ok=side*h/atr>=.05 and expansion>=.04 and slope>=.04 and side*(hp-hpp)>0 and side*(float(ff['dif'][k,j])-h-float(ff['dif'][k,j-1])+hp)>=0
+              else:ok=True
+              if not ok:
+                  counts['strength_rejected']+=1
+                  continue
+              result.append""".replace("\n              ","\n            ").replace("\n                  ","\n                "))
+          # Every variant uses original 4h context and current Gothic exit logic.
+          replace("    cash=100.0;positions={};upcoming=[];cooldown={};events=[]","    label=FILTER_MODE\n    cash=100.0;positions={};upcoming=[];cooldown={};events=[]")
+          s=s.replace("scenario=variant","scenario=label")
+          replace("for scenario in ('4h_only','1h_only','hybrid'):\n    report,ev,mo=replay_variant(scenario)","for FILTER_MODE in ('control','A','B','C'):\n    scenario=FILTER_MODE\n    report,ev,mo=replay_variant('4h_only')")
+          # Make end-of-sample and evaluation labels explicit.
+          a=s.index("(OUT/'methodology.md').write_text(")
+          b=s.index("print('COMPLETE'",a)
+          note="BTCUSDT Binance USD-M futures 15m candles, 2025-12-03 to 2026-12-02 UTC, warmup Oct15 2025. All variants use same 15m PreCross/4h trend proxy, Gothic ATR1.8 SL min 0.6%, 2R TP, BE7, 100 USD, 10% compounded equity margin, max one BTC trade (five portfolio slots not usable for single coin), leverage selection, 0.045% fee and 0.05% adverse slippage per side. Control=original PreCross. A=original qualified signal with actual cross and histogram expansion. B=prior qualified signal must show actual cross at prior close and current histogram expands, DIF moves in direction and 4h still aligned; fills following bar. C=actual directional cross magnitude >=0.05 ATR, expansion >=0.04 ATR, DIF slope >=0.04 ATR, prior histogram convergence and DEA directional slope nonnegative. Thresholds chosen before results; illustrative not optimized. Signal observations rejected not unique opportunities. Binance prices, no historic funding, exact Hyperliquid execution or 5-second intra-candle replay. No APK modifications."
+          s=s[:a]+"(OUT/'methodology.md').write_text("+repr(note)+")\n"+s[b:]
+          runner.write_text(s)
+          compile(runner.read_text(),str(runner),'exec')
+          print('PREPARED',runner,'total bytes',runner.stat().st_size)
+          PY
+      - name: Run four BTC signal filters
+        shell: bash
+        run: |
+          set -o pipefail
+          PYTHONUNBUFFERED=1 python research/hissatsu_dual_tf_replay.py 2>&1 | tee research/hissatsu_mixed_log.txt
+      - name: Report
+        if: always()
+        shell: bash
+        run: |
+          if [ -f backtest_btc_strength/summary.json ]; then
+            echo "## BTC MACD signal strength: control / A / B / C" >> "$GITHUB_STEP_SUMMARY"
+            echo '~~~json' >> "$GITHUB_STEP_SUMMARY"
+            cat backtest_btc_strength/summary.json >> "$GITHUB_STEP_SUMMARY"
+            echo '~~~' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Hissatsu-BTC-cross-strength-report
+          path: |
+            backtest_btc_strength/**
+            research/hissatsu_dual_tf_replay.py
+            research/hissatsu_mixed_log.txt
+          if-no-files-found: warn
