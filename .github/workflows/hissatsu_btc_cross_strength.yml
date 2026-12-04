@@ -54,25 +54,7 @@ jobs:
           # while only accessing confirmed data at the current decision timestamp.
           replace("    ff=features['15m']; tt=features[tf]\n    choices=[]","    ff=features['15m']; tt=features[tf]\n    decision=t\n    if FILTER_MODE=='B':t-=1\n    choices=[]")
           replace("if k in positions or t-cooldown.get(k,-999999)<4 or q24[k,t]<MIN_VOL:continue","if k in positions or decision-cooldown.get(k,-999999)<4 or q24[k,t]<MIN_VOL:continue")
-          replace("        if probability>=MIN_PROB:\n            result.append", """        if probability>=MIN_PROB:
-              counts['qualified_base']+=1
-              # All directional quantities normalized by ATR; symmetry for shorts.
-              j=decision
-              h=float(ff['livehist'][k,j]); hp=float(ff['prevhist'][k,j])
-              hpp=float(ff['prev2'][k,j])
-              slope=side*(float(ff['dif'][k,j])-float(ff['dif'][k,j-1]))/atr
-              expansion=side*(h-hp)/atr
-              if FILTER_MODE=='A':
-                  ok=side*h>0 and expansion>0
-              elif FILTER_MODE=='B':
-                  ok=side*hp>0 and side*h>side*hp and slope>0 and side*tt['livehist'][k,j]>0
-              elif FILTER_MODE=='C':
-                  ok=side*h/atr>=.05 and expansion>=.04 and slope>=.04 and side*(hp-hpp)>0 and side*(float(ff['dif'][k,j])-h-float(ff['dif'][k,j-1])+hp)>=0
-              else:ok=True
-              if not ok:
-                  counts['strength_rejected']+=1
-                  continue
-              result.append""".replace("\n              ","\n            ").replace("\n                  ","\n                "))
+          replace("        if probability>=MIN_PROB:\n            result.append","        if probability>=MIN_PROB:\n            counts['qualified_base']+=1\n            j=decision\n            h=float(ff['livehist'][k,j]); hp=float(ff['prevhist'][k,j])\n            hpp=float(ff['prev2'][k,j])\n            slope=side*(float(ff['dif'][k,j])-float(ff['dif'][k,j-1]))/atr\n            expansion=side*(h-hp)/atr\n            if FILTER_MODE=='A':\n                ok=side*h>0 and expansion>0\n            elif FILTER_MODE=='B':\n                ok=side*hp>0 and side*h>side*hp and slope>0 and side*tt['livehist'][k,j]>0\n                ok=ok and (abs(ch24[k,t])>=MIN_MOVE or abs(ch1[k,t])>=MIN_MOVE/2)\n            elif FILTER_MODE=='C':\n                ok=side*h/atr>=.05 and expansion>=.04 and slope>=.04 and side*(hp-hpp)>0 and side*(float(ff['dif'][k,j])-h-float(ff['dif'][k,j-1])+hp)>=0\n            else:ok=True\n            if not ok:\n                counts['strength_rejected']+=1\n                continue\n            result.append")
           # Every variant uses original 4h context and current Gothic exit logic.
           replace("    cash=100.0;positions={};upcoming=[];cooldown={};events=[]","    label=FILTER_MODE\n    cash=100.0;positions={};upcoming=[];cooldown={};events=[]")
           s=s.replace("scenario=variant","scenario=label")
